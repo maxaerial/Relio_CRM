@@ -1317,6 +1317,12 @@ tbody td { font-feature-settings: "zero" 0; }
 }
 
 
+/* Detailansichten (Kontakt, Touchpoint, Aktivität, Deal): Beschriftung und Text mit festem Abstand */
+.detail-row{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;line-height:1.5}
+.detail-row:last-child{border-bottom:none}
+.detail-label{color:var(--text3);flex:0 0 88px}
+.detail-value{flex:1;min-width:0;text-align:right;overflow-wrap:anywhere}
+
 /* ── OBERFLÄCHE V2 (22.09.2026) ────────────────────────────────────────────────
    Einklappbare Seitenleiste, Kopfzeile als Seitenkopf, dichtere Darstellung.
    Bewusst als Überschreibung am Ende: die Regeln darüber bleiben unangetastet. */
@@ -6621,7 +6627,7 @@ async function renderKontaktDetail(id) {
         ["Key Account", k.key_account||"–"],
         ["Sprache", k.sprache||"–"], ["Geschlecht", k.geschlecht === "m" ? "Männlich" : k.geschlecht === "f" ? "Weiblich" : "–"],
         ["Newsletter", k.newsletter||"–"], ["Letzter Kontakt", fmtDate(k.letzter_kontakt)]
-      ].map(([l,v]) => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px"><span style="color:var(--text3);flex-shrink:0;margin-right:8px">${l}</span><span style="text-align:right">${v}</span></div>`).join("")}
+      ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div>
       ${k.individueller_satz ? `<div style="background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--radius);padding:16px;margin-bottom:16px;font-size:13px;color:var(--text2)"><div style="font-size:11px;font-weight:700;color:var(--accent2);margin-bottom:6px">INDIVIDUELLER SATZ</div>${k.individueller_satz}</div>` : ""}
@@ -6720,7 +6726,7 @@ async function renderJourneyDetail(id) {
         ["Aktivität", j.aktivitaet||"–"],
         ["Reaktion", j.reaktion||"–"],
         ["Score", (j.score||0)+"/10"],
-      ].map(([l,v]) => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px"><span style="color:var(--text3)">${l}</span><span>${v}</span></div>`).join("")}
+      ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Verknüpfter Kontakt</div>
@@ -6769,7 +6775,7 @@ async function renderAktivitaetDetail(id) {
         ["Priorität", a.prioritaet||"–"],
         ["Verantwortlich", a.verantwortlich||"–"],
         ["Beschreibung", a.beschreibung||"–"],
-      ].map(([l,v]) => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px"><span style="color:var(--text3)">${l}</span><span style="text-align:right;max-width:180px">${v}</span></div>`).join("")}
+      ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Verknüpfter Kontakt</div>
@@ -6826,7 +6832,7 @@ async function renderDealDetail(id) {
         ["Wahrscheinlichkeit", d.wahrscheinlichkeit ? d.wahrscheinlichkeit+"%" : "–"],
         ["Datum", fmtDate(d.datum)],
         ["Beschreibung", d.beschreibung||"–"],
-      ].map(([l,v]) => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px"><span style="color:var(--text3)">${l}</span><span style="text-align:right;max-width:200px">${v}</span></div>`).join("")}
+      ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Verknüpfter Kontakt</div>
