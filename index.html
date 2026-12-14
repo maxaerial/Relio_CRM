@@ -3143,6 +3143,29 @@ async function getCurrentUserId() {
   return window._userId;
 }
 
+// ── MASKIERUNG ────────────────────────────────────────────────────────────────
+// Alles, was aus Datenbank, Eingaben oder fremden Diensten per innerHTML ins Markup kommt, läuft hier durch.
+function esc(v) { return v==null ? "" : String(v).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+// Für Werte in Inline-Handlern (onclick="fn('…')"): erst JS-String, dann Attribut
+function escJs(v) { return esc(v==null ? "" : String(v).replace(/[\\'"`<>&\r\n\u2028\u2029]/g, c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0"))); }
+// Links aus Daten: nur http(s), mailto, tel; nackte Domains bekommen https://
+function escUrl(v) {
+  const u = String(v==null ? "" : v).trim();
+  if(/^(https?:\/\/|mailto:|tel:)/i.test(u)) return esc(u);
+  return /^[\w.-]+\.[a-z]{2,}(:\d+)?([\/?#]|$)/i.test(u) ? esc("https://"+u) : "#";
+}
+// Bewusstes HTML (Signaturen, Vorlagen): geparst, ohne Skripte, Handler und javascript:-Adressen
+function saubereHtml(h) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = h==null ? "" : String(h);
+  tpl.content.querySelectorAll("script,iframe,frame,object,embed,style,link,meta,base,form,noscript,template,svg,math").forEach(e=>e.remove());
+  tpl.content.querySelectorAll("*").forEach(e=>[...e.attributes].forEach(a=>{
+    const n = a.name.toLowerCase(), w = a.value.replace(/[\u0000-\u0020]/g,"").toLowerCase();
+    if(n.startsWith("on") || n==="srcdoc" || /^(javascript|vbscript):/.test(w) || (w.startsWith("data:") && !/^data:image\/(png|jpe?g|gif|webp)[;,]/.test(w))) e.removeAttribute(a.name);
+  }));
+  return tpl.content;
+}
+
 // ── I18N ──────────────────────────────────────────────────────────────────────
 const LANGS = {
   de: {
@@ -3639,12 +3662,12 @@ function renderDemoDashboard() {
   const pBg={"Hoch":"rgba(240,110,110,.1)","Mittel":"rgba(240,168,110,.1)","Niedrig":"rgba(110,240,160,.1)"};
   const pC={"Hoch":"var(--red)","Mittel":"var(--orange)","Niedrig":"var(--green)"};
   document.getElementById("recent-activity-body").innerHTML=a.slice(0,5).map(x=>`<tr>
-    <td style="font-family:'DM Sans',sans-serif;font-size:12px;color:var(--text3)">${fmtDate(x.datum)}</td>
-    <td style="max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${x.kunde}"><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${x.kunde}')">${x.kunde}</strong></td>
-    <td style="font-size:12px;color:var(--text2)">${(()=>{const k=(window.DEMO_DATA?.kontakte||[]).find(k=>k.unternehmen===x.kunde);return k?((k.vorname||"")+(k.nachname?" "+k.nachname:"")).trim()||"–":"–";})()}</td>
-    <td style="color:var(--text2)">${x.typ}</td>
-    <td><span style="background:${pBg[x.prioritaet]};color:${pC[x.prioritaet]};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${x.prioritaet}</span></td>
-    <td><span class="badge badge-${(x.status||"").toLowerCase().replace(/\s+/g,"-")}">${x.status}</span></td>
+    <td style="font-family:'DM Sans',sans-serif;font-size:12px;color:var(--text3)">${esc(fmtDate(x.datum))}</td>
+    <td style="max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(x.kunde)}"><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${escJs(x.kunde)}')">${esc(x.kunde)}</strong></td>
+    <td style="font-size:12px;color:var(--text2)">${esc((()=>{const k=(window.DEMO_DATA?.kontakte||[]).find(k=>k.unternehmen===x.kunde);return k?((k.vorname||"")+(k.nachname?" "+k.nachname:"")).trim()||"–":"–";})())}</td>
+    <td style="color:var(--text2)">${esc(x.typ)}</td>
+    <td><span style="background:${pBg[x.prioritaet]};color:${pC[x.prioritaet]};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${esc(x.prioritaet)}</span></td>
+    <td><span class="badge badge-${esc((x.status||"").toLowerCase().replace(/\s+/g,"-"))}">${esc(x.status)}</span></td>
   </tr>`).join("");
   document.getElementById("dash-subtitle").textContent=new Date().toLocaleDateString("de-DE",{weekday:"long",day:"2-digit",month:"long",year:"numeric"});
 }
@@ -3668,18 +3691,18 @@ function renderKontakteDemo() {
     </tr></thead><tbody>${rows.map(k=>{
       const slug=(k.status||"").toLowerCase().replace(/[^a-z]/g,"-");
       return`<tr>
-        <td><input type="checkbox" class="row-checkbox bulk-check-kontakte" data-id="${k.id}" onchange="updateBulk('kontakte')"></td>
-        <td style="font-size:11px;color:var(--text3)">${k.nr||"–"}</td>
-        <td><strong style="cursor:pointer;color:var(--accent2)" onclick="editKontaktDemo('${k.id}')">${k.unternehmen}</strong></td>
-        <td style="color:var(--text2)">${k.vorname&&k.vorname!=="–"?k.vorname+" "+(k.nachname||""):"–"}</td>
-        <td style="color:var(--text2)">${k.ort||"–"}</td>
-        <td style="color:var(--text2)">${k.land||"–"}</td>
-        <td><span class="badge badge-${slug}">${k.status}</span></td>
-        <td style="color:var(--text2);font-size:12px">${k.kanal||"–"}</td>
-        <td style="color:var(--text2);font-size:12px">${k.branche||"–"}</td>
-        <td style="color:var(--text2);font-size:12px">${k.key_account||"–"}</td>
+        <td><input type="checkbox" class="row-checkbox bulk-check-kontakte" data-id="${esc(k.id)}" onchange="updateBulk('kontakte')"></td>
+        <td style="font-size:11px;color:var(--text3)">${esc(k.nr||"–")}</td>
+        <td><strong style="cursor:pointer;color:var(--accent2)" onclick="editKontaktDemo('${escJs(k.id)}')">${esc(k.unternehmen)}</strong></td>
+        <td style="color:var(--text2)">${esc(k.vorname&&k.vorname!=="–"?k.vorname+" "+(k.nachname||""):"–")}</td>
+        <td style="color:var(--text2)">${esc(k.ort||"–")}</td>
+        <td style="color:var(--text2)">${esc(k.land||"–")}</td>
+        <td><span class="badge badge-${slug}">${esc(k.status)}</span></td>
+        <td style="color:var(--text2);font-size:12px">${esc(k.kanal||"–")}</td>
+        <td style="color:var(--text2);font-size:12px">${esc(k.branche||"–")}</td>
+        <td style="color:var(--text2);font-size:12px">${esc(k.key_account||"–")}</td>
         <td>–</td>
-        <td style="font-size:12px;color:var(--text3)">${fmtDate(k.letzter_kontakt)}</td>
+        <td style="font-size:12px;color:var(--text3)">${esc(fmtDate(k.letzter_kontakt))}</td>
       </tr>`;}).join("")}</tbody></table>`;
 }
 
@@ -3708,7 +3731,7 @@ function renderJourneyDemo() {
   const kdSel = document.getElementById("journey-kunde-filter");
   if(kdSel) {
     const kunden = [...new Set(journeyData.map(j=>j.kunde).filter(Boolean))].sort();
-    kdSel.innerHTML = `<option value="">Alle Kunden</option>` + kunden.map(k=>`<option value="${k}"${jKunde===k?" selected":""}>${k}</option>`).join("");
+    kdSel.innerHTML = `<option value="">Alle Kunden</option>` + kunden.map(k=>`<option value="${esc(k)}"${jKunde===k?" selected":""}>${esc(k)}</option>`).join("");
   }
   renderJourneyCharts(); renderJourneyTable();
 }
@@ -3810,16 +3833,16 @@ function renderAktivitaetenDemo() {
     <th>${thSort("prio_a",t("priority"),aSortCol,aSortDir)}</th><th>${t("description")}</th>
     <th>Verantwortlich</th><th>${thSort("status_a",t("status"),aSortCol,aSortDir)}</th>
     </tr></thead><tbody>${rows.map(a=>`<tr>
-      <td><input type="checkbox" class="row-checkbox bulk-check-aktivitaeten" data-id="${a.id}" onchange="updateBulk('aktivitaeten')"></td>
-      <td style="font-size:11px;color:var(--text3)">${a.nr||"–"}</td>
-      <td style="font-size:12px;color:var(--text3)">${fmtDate(a.datum)}</td>
-      <td style="max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${a.kunde}"><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${a.kunde}')">${a.kunde}</strong></td>
-      <td style="font-size:12px;color:var(--text2)">${(()=>{const k=(window.DEMO_DATA?.kontakte||[]).find(k=>k.unternehmen===a.kunde);return k?((k.vorname||"")+(k.nachname?" "+k.nachname:"")).trim()||"–":"–";})()}</td>
-      <td style="color:var(--text2)">${a.typ}</td>
-      <td><span style="background:${pBg[a.prioritaet]};color:${pC[a.prioritaet]};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${a.prioritaet}</span></td>
-      <td style="color:var(--text2);font-size:12px;max-width:180px">${a.beschreibung||"–"}</td>
-      <td style="font-size:12px;color:var(--text3)">${a.verantwortlich||"–"}</td>
-      <td><span class="badge badge-${(a.status||"").toLowerCase().replace(/\s+/g,"-")}">${a.status}</span></td>
+      <td><input type="checkbox" class="row-checkbox bulk-check-aktivitaeten" data-id="${esc(a.id)}" onchange="updateBulk('aktivitaeten')"></td>
+      <td style="font-size:11px;color:var(--text3)">${esc(a.nr||"–")}</td>
+      <td style="font-size:12px;color:var(--text3)">${esc(fmtDate(a.datum))}</td>
+      <td style="max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(a.kunde)}"><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${escJs(a.kunde)}')">${esc(a.kunde)}</strong></td>
+      <td style="font-size:12px;color:var(--text2)">${esc((()=>{const k=(window.DEMO_DATA?.kontakte||[]).find(k=>k.unternehmen===a.kunde);return k?((k.vorname||"")+(k.nachname?" "+k.nachname:"")).trim()||"–":"–";})())}</td>
+      <td style="color:var(--text2)">${esc(a.typ)}</td>
+      <td><span style="background:${pBg[a.prioritaet]};color:${pC[a.prioritaet]};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${esc(a.prioritaet)}</span></td>
+      <td style="color:var(--text2);font-size:12px;max-width:180px">${esc(a.beschreibung||"–")}</td>
+      <td style="font-size:12px;color:var(--text3)">${esc(a.verantwortlich||"–")}</td>
+      <td><span class="badge badge-${esc((a.status||"").toLowerCase().replace(/\s+/g,"-"))}">${esc(a.status)}</span></td>
     </tr>`).join("")}</tbody></table>`;
 }
 
@@ -3834,7 +3857,7 @@ function checkNotificationsDemo() {
   if(mb){mb.style.display=count>0?"flex":"none";mb.textContent=count>9?"9+":count;}
   if(panel){panel.style.display=count>0?"block":"none";
     const list=document.getElementById("notif-list");
-    if(list)list.innerHTML=due.map(a=>`<div class="notif-item"><div class="notif-dot" style="background:var(--red)"></div><strong>${a.kunde}</strong><span style="color:var(--text3)">${a.typ}</span><span style="margin-left:auto;font-size:11px;color:var(--text3)">${fmtDate(a.datum)}</span></div>`).join("");
+    if(list)list.innerHTML=due.map(a=>`<div class="notif-item"><div class="notif-dot" style="background:var(--red)"></div><strong>${esc(a.kunde)}</strong><span style="color:var(--text3)">${esc(a.typ)}</span><span style="margin-left:auto;font-size:11px;color:var(--text3)">${esc(fmtDate(a.datum))}</span></div>`).join("");
   }
 }
 
@@ -3954,7 +3977,7 @@ function showWelcomeModal(user) {
   modal.innerHTML = `
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:20px;padding:36px 40px;max-width:460px;width:100%;box-shadow:var(--shadow);text-align:center;position:relative">
       <div style="font-size:40px;margin-bottom:12px">👋</div>
-      <div style="font-size:22px;font-weight:700;color:var(--text1);margin-bottom:4px">Willkommen bei Relio${vorname ? ', ' + vorname : ''}!</div>
+      <div style="font-size:22px;font-weight:700;color:var(--text1);margin-bottom:4px">Willkommen bei Relio${vorname ? ', ' + esc(vorname) : ''}!</div>
       <div style="font-size:13px;color:var(--text3);margin-bottom:20px;font-style:italic">Relations · Rely · Grow</div>
       <div style="background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--radius);padding:14px 16px;margin-bottom:20px;text-align:left">
         <div style="font-size:13px;color:var(--text2);line-height:1.7">
@@ -3993,10 +4016,10 @@ function renderTeamMembersList() {
       const name = typeof m === "string" ? m : m.name;
       const email = typeof m === "object" ? (m.email||"") : "";
       return `<tr style="border-bottom:1px solid var(--border)">
-        <td style="padding:8px 4px;font-weight:600">${name}</td>
-        <td style="padding:8px 4px;color:var(--text3)">${email}</td>
+        <td style="padding:8px 4px;font-weight:600">${esc(name)}</td>
+        <td style="padding:8px 4px;color:var(--text3)">${esc(email)}</td>
         <td style="padding:8px 4px;text-align:right">
-          <button onclick="removeTeamMember('${name}')" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:18px;line-height:1" title="Entfernen">×</button>
+          <button onclick="removeTeamMember('${escJs(name)}')" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:18px;line-height:1" title="Entfernen">×</button>
         </td>
       </tr>`;
     }).join("") + `</table>`;
@@ -4129,13 +4152,13 @@ async function loadTeamMembers() {
 
 function fillVerantwortlichDropdowns() {
   const names = teamMembers.map(m => typeof m === "string" ? m : m.name);
-  const opts = `<option value="">— auswählen —</option>` + names.map(n=>`<option value="${n}">${n}</option>`).join("") + `<option value="__custom">Andere Person…</option>`;
+  const opts = `<option value="">— auswählen —</option>` + names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("") + `<option value="__custom">Andere Person…</option>`;
   ["a-verantwortlich-select","ea-verantwortlich-select"].forEach(id => {
     const el = document.getElementById(id);
     if(el) el.innerHTML = opts;
   });
   // Key Account (Kontakte): gleiche Namen, ohne "Andere Person"
-  const kaOpts = names.map(n=>`<option value="${n}">${n}</option>`).join("");
+  const kaOpts = names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("");
   [["k-key_account","— nicht zugewiesen —"],["ek-key_account","— nicht zugewiesen —"],["bk-key_account","— unverändert —"]].forEach(([id,leer]) => {
     const el = document.getElementById(id);
     if(el) { const v=el.value; el.innerHTML = `<option value="">${leer}</option>` + kaOpts; el.value=v; }
@@ -4261,9 +4284,9 @@ function renderDomainStatus(data) {
   if(records.length) {
     recordsEl.innerHTML = '<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;margin-bottom:6px">DNS-Einträge bei deinem Domain-Provider eintragen:</div>' +
       records.map(r => `<div style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-bottom:6px;font-size:11px;font-family:monospace;line-height:1.6">
-        <div>Type: ${r.record || r.type || "–"}</div>
-        <div>Name: ${r.name || "–"}</div>
-        <div style="word-break:break-all">Value: ${r.value || "–"}</div>
+        <div>Type: ${esc(r.record || r.type || "–")}</div>
+        <div>Name: ${esc(r.name || "–")}</div>
+        <div style="word-break:break-all">Value: ${esc(r.value || "–")}</div>
       </div>`).join("");
   } else {
     recordsEl.innerHTML = "";
@@ -4456,7 +4479,7 @@ function renderSignatureSelect() {
   if(!sel) return;
   const current = sel.value;
   sel.innerHTML = '<option value="">— Keine Signatur —</option>' +
-    emailSignatures.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+    emailSignatures.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
   if(emailSignatures.some(s => s.id === current)) sel.value = current;
 }
 
@@ -4467,7 +4490,7 @@ function renderActiveSignaturePreview() {
   if(!sel || !preview || !text) return;
   const sig = emailSignatures.find(s => s.id === sel.value);
   if(sig) {
-    preview.innerHTML = sig.html || "<em style='color:#999'>Leere Signatur</em>";
+    preview.replaceChildren(saubereHtml(sig.html || "<em style='color:#999'>Leere Signatur</em>"));
     preview.style.display = "block";
     text.style.display = "none";
   } else {
@@ -4527,7 +4550,7 @@ function editSelectedSignature() {
   editingSignatureId = sig.id;
   document.getElementById("email-signature-name").value = sig.name;
   document.getElementById("email-signature-editor").value = sig.html;
-  document.getElementById("sig-html-preview").innerHTML = sig.html;
+  document.getElementById("sig-html-preview").replaceChildren(saubereHtml(sig.html));
   document.getElementById("email-signature-edit-area").style.display = "block";
 }
 
@@ -4540,7 +4563,7 @@ function updateSigPreviewFromCode() {
   const editor = document.getElementById("email-signature-editor");
   const preview = document.getElementById("sig-html-preview");
   if(!editor || !preview) return;
-  preview.innerHTML = editor.value || "<em style='color:#999'>Kein HTML eingegeben</em>";
+  preview.replaceChildren(saubereHtml(editor.value || "<em style='color:#999'>Kein HTML eingegeben</em>"));
 }
 
 // Vorschau -> Code-Editor (beim direkten Tippen/Formatieren in der Vorschau)
@@ -5042,12 +5065,12 @@ async function renderDashboard() {
   const pBg={"Hoch":"rgba(240,110,110,.1)","Mittel":"rgba(240,168,110,.1)","Niedrig":"rgba(110,240,160,.1)"};
   const pC={"Hoch":"var(--red)","Mittel":"var(--orange)","Niedrig":"var(--green)"};
   document.getElementById("recent-activity-body").innerHTML = acts.map(a=>`<tr>
-    <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${fmtDate(a.datum)}</td>
-    <td><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${a.kunde}')">${a.kunde}</strong></td>
-    <td style="font-size:12px;color:var(--text2)">${(()=>{const k=a.kontakt_id?(kontakteData||[]).find(k=>k.id===a.kontakt_id):(kontakteData||[]).find(k=>k.unternehmen===a.kunde);return k?((k.vorname||'')+(k.nachname?' '+k.nachname:'')).trim()||'–':'–';})()}</td>
-    <td style="color:var(--text2)">${a.typ}</td>
-    <td><span style="background:${pBg[a.prioritaet]||"var(--bg3)"};color:${pC[a.prioritaet]||"var(--text3)"};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${a.prioritaet}</span></td>
-    <td><span class="badge badge-${(a.status||"").toLowerCase().replace(/\s+/g,"-")}">${a.status}</span></td>
+    <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${esc(fmtDate(a.datum))}</td>
+    <td><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${escJs(a.kunde)}')">${esc(a.kunde)}</strong></td>
+    <td style="font-size:12px;color:var(--text2)">${esc((()=>{const k=a.kontakt_id?(kontakteData||[]).find(k=>k.id===a.kontakt_id):(kontakteData||[]).find(k=>k.unternehmen===a.kunde);return k?((k.vorname||'')+(k.nachname?' '+k.nachname:'')).trim()||'–':'–';})())}</td>
+    <td style="color:var(--text2)">${esc(a.typ)}</td>
+    <td><span style="background:${pBg[a.prioritaet]||"var(--bg3)"};color:${pC[a.prioritaet]||"var(--text3)"};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${esc(a.prioritaet)}</span></td>
+    <td><span class="badge badge-${esc((a.status||"").toLowerCase().replace(/\s+/g,"-"))}">${esc(a.status)}</span></td>
   </tr>`).join("");
   document.getElementById("activity-count").textContent = `(${allActs.length} ${t("journey_total")})`;
 }
@@ -5065,7 +5088,7 @@ async function renderJourney(search, phase) {
   const kdSel = document.getElementById("journey-kunde-filter");
   if(kdSel) {
     const kunden = [...new Set(journeyData.map(j=>j.kunde).filter(Boolean))].sort();
-    kdSel.innerHTML = `<option value="">Alle Kunden</option>` + kunden.map(k=>`<option value="${k}"${jKunde===k?" selected":""}>${k}</option>`).join("");
+    kdSel.innerHTML = `<option value="">Alle Kunden</option>` + kunden.map(k=>`<option value="${esc(k)}"${jKunde===k?" selected":""}>${esc(k)}</option>`).join("");
   }
   renderJourneyCharts();
   renderJourneyTable();
@@ -5228,20 +5251,20 @@ function renderJourneyTable() {
     <tbody>${rows.map(j=>{
       const slug=(j.phase||"").toLowerCase().replace(/[éèêëàâäîïôöùûü\s]/g,c=>({é:"e",è:"e",ê:"e",ë:"e",à:"a",â:"a",ä:"a",î:"i",ï:"i",ô:"o",ö:"o",ù:"u",û:"u",ü:"u"," ":"-"}[c]||c));
       return `<tr>
-        <td><input type="checkbox" class="row-checkbox bulk-check-journey" data-id="${j.id}" onchange="updateBulk('journey')"></td>
-        <td style="font-size:11px;color:var(--accent2);cursor:pointer;font-weight:600" onclick="openJourneyDetail('${j.id}','journey')">${j.nr||"–"}</td>
-        <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${fmtDate(j.datum)}</td>
-        <td><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${j.kunde}')">${j.kunde}</strong></td>
-        <td style="font-size:12px;color:var(--text2)">${(()=>{const k=j.kontakt_id?(kontakteData||[]).find(k=>k.id===j.kontakt_id):(kontakteData||[]).find(k=>k.unternehmen===j.kunde);return k?((k.vorname||'')+(k.nachname?' '+k.nachname:'')).trim()||'–':'–';})()}</td>
+        <td><input type="checkbox" class="row-checkbox bulk-check-journey" data-id="${esc(j.id)}" onchange="updateBulk('journey')"></td>
+        <td style="font-size:11px;color:var(--accent2);cursor:pointer;font-weight:600" onclick="openJourneyDetail('${escJs(j.id)}','journey')">${esc(j.nr||"–")}</td>
+        <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${esc(fmtDate(j.datum))}</td>
+        <td><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${escJs(j.kunde)}')">${esc(j.kunde)}</strong></td>
+        <td style="font-size:12px;color:var(--text2)">${esc((()=>{const k=j.kontakt_id?(kontakteData||[]).find(k=>k.id===j.kontakt_id):(kontakteData||[]).find(k=>k.unternehmen===j.kunde);return k?((k.vorname||'')+(k.nachname?' '+k.nachname:'')).trim()||'–':'–';})())}</td>
         <td><span style="
         background:${(()=>{const c={'Bewusstsein':'rgba(110,184,240,.15)','Interesse':'rgba(124,110,240,.15)','Angebot':'rgba(240,168,110,.15)','Kauf':'rgba(110,240,160,.15)','Empfehlung':'rgba(240,196,78,.18)'};return c[j.phase]||'rgba(144,144,168,.12)';})()};
         color:${(()=>{const c={'Bewusstsein':'#6EB8F0','Interesse':'#7C6EF0','Angebot':'#c47a1e','Kauf':'#1e8a4a','Empfehlung':'#b87c00'};return c[j.phase]||'var(--text3)';})()};
-        padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap">${j.phase}</span></td>
-        <td>${j.touchpoint||"–"}</td><td style="color:var(--text2)">${j.kanal||"–"}</td>
-        <td style="color:var(--text2);font-size:12px;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${j.reaktion||''}">${j.reaktion||"–"}</td>
-        <td><span style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-weight:600">${j.score}/10</span></td>
+        padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap">${esc(j.phase)}</span></td>
+        <td>${esc(j.touchpoint||"–")}</td><td style="color:var(--text2)">${esc(j.kanal||"–")}</td>
+        <td style="color:var(--text2);font-size:12px;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(j.reaktion||'')}">${esc(j.reaktion||"–")}</td>
+        <td><span style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-weight:600">${esc(j.score)}/10</span></td>
         <td>
-          <button data-jid="${j.id}" data-kunde="${(j.kunde||"").replace(/"/g,'&quot;')}" data-touchpoint="${(j.touchpoint||"").replace(/"/g,'&quot;')}" onclick="openReaktionModal(this.dataset.jid,this.dataset.kunde,this.dataset.touchpoint)" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--text3);padding:3px 8px;border-radius:4px;font-size:11px" title="Reaktion erfassen" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text3)'">✉ Reaktion</button>
+          <button data-jid="${esc(j.id)}" data-kunde="${esc(j.kunde)}" data-touchpoint="${esc(j.touchpoint)}" onclick="openReaktionModal(this.dataset.jid,this.dataset.kunde,this.dataset.touchpoint)" style="background:none;border:1px solid var(--border);cursor:pointer;color:var(--text3);padding:3px 8px;border-radius:4px;font-size:11px" title="Reaktion erfassen" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text3)'">✉ Reaktion</button>
         </td>
       </tr>`;
     }).join("")}</tbody>
@@ -5539,13 +5562,13 @@ async function renderKontakte(s,st) {
   const uSel = document.getElementById("kontakte-unternehmen-filter");
   if(uSel) {
     const names = [...new Set(kontakteData.map(k=>k.unternehmen).filter(Boolean))].sort();
-    uSel.innerHTML = `<option value="">Alle Unternehmen</option>` + names.map(n=>`<option value="${n}"${kUnternehmen===n?" selected":""}>${n}</option>`).join("");
+    uSel.innerHTML = `<option value="">Alle Unternehmen</option>` + names.map(n=>`<option value="${esc(n)}"${kUnternehmen===n?" selected":""}>${esc(n)}</option>`).join("");
   }
   // Key-Account-Filter
   const kaSel = document.getElementById("kontakte-keyaccount-filter");
   if(kaSel) {
     const kas = [...new Set(kontakteData.map(k=>k.key_account).filter(Boolean))].sort();
-    kaSel.innerHTML = `<option value="">Alle Key Accounts</option>` + kas.map(n=>`<option value="${n}"${kKeyAccount===n?" selected":""}>${n}</option>`).join("");
+    kaSel.innerHTML = `<option value="">Alle Key Accounts</option>` + kas.map(n=>`<option value="${esc(n)}"${kKeyAccount===n?" selected":""}>${esc(n)}</option>`).join("");
   }
   let rows=kontakteData;
   if(kSearch) rows=rows.filter(k=>k.unternehmen?.toLowerCase().includes(kSearch.toLowerCase())||k.vorname?.toLowerCase().includes(kSearch.toLowerCase()));
@@ -5587,18 +5610,18 @@ async function renderKontakte(s,st) {
     <tbody>${rows.map(k=>{
       const slug=(k.status||"").toLowerCase().replace(/[^a-z]/g,"-");
       return `<tr>
-        <td><input type="checkbox" class="row-checkbox bulk-check-kontakte" data-id="${k.id}" onchange="updateBulk('kontakte')"></td>
-        <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:11px;color:var(--text3)">${k.nr||"–"}</td>
-        <td><strong style="cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${k.id}')">${k.unternehmen}</strong></td>
-        <td style="color:var(--text2)">${k.vorname&&k.vorname!=="–"?k.vorname+" "+(k.nachname||""):"–"}</td>
-        <td style="color:var(--text2)">${k.ort||"–"}</td>
-        <td style="color:var(--text2)">${k.land||"–"}</td>
-        <td><span class="badge badge-${slug}">${k.status}</span></td>
-        <td style="color:var(--text2);font-size:12px">${k.kanal||"–"}</td>
-        <td style="color:var(--text2);font-size:12px">${k.branche||"–"}</td>
-        <td style="color:var(--text2);font-size:12px">${k.key_account||"–"}</td>
-        <td style="font-size:12px">${k.homepage?(()=>{const url=k.homepage.startsWith("http")?k.homepage:"https://"+k.homepage;const display=k.homepage.replace(/https?:\/\//, "").slice(0,25)+(k.homepage.replace(/https?:\/\//, "").length>25?"…":"");return `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:var(--accent2);text-decoration:none;font-size:11px;display:flex;align-items:center;gap:4px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>${display}</a>`;})():"–"}</td>
-        <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${fmtDate(k.letzter_kontakt)}</td>
+        <td><input type="checkbox" class="row-checkbox bulk-check-kontakte" data-id="${esc(k.id)}" onchange="updateBulk('kontakte')"></td>
+        <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:11px;color:var(--text3)">${esc(k.nr||"–")}</td>
+        <td><strong style="cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${escJs(k.id)}')">${esc(k.unternehmen)}</strong></td>
+        <td style="color:var(--text2)">${esc(k.vorname&&k.vorname!=="–"?k.vorname+" "+(k.nachname||""):"–")}</td>
+        <td style="color:var(--text2)">${esc(k.ort||"–")}</td>
+        <td style="color:var(--text2)">${esc(k.land||"–")}</td>
+        <td><span class="badge badge-${slug}">${esc(k.status)}</span></td>
+        <td style="color:var(--text2);font-size:12px">${esc(k.kanal||"–")}</td>
+        <td style="color:var(--text2);font-size:12px">${esc(k.branche||"–")}</td>
+        <td style="color:var(--text2);font-size:12px">${esc(k.key_account||"–")}</td>
+        <td style="font-size:12px">${k.homepage?(()=>{const url=k.homepage.startsWith("http")?k.homepage:"https://"+k.homepage;const display=k.homepage.replace(/https?:\/\//, "").slice(0,25)+(k.homepage.replace(/https?:\/\//, "").length>25?"…":"");return `<a href="${escUrl(url)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent2);text-decoration:none;font-size:11px;display:flex;align-items:center;gap:4px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>${esc(display)}</a>`;})():"–"}</td>
+        <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${esc(fmtDate(k.letzter_kontakt))}</td>
 
       </tr>`;
     }).join("")}</tbody>
@@ -5863,22 +5886,22 @@ function renderPipelineBoard(rows) {
       </div>
       <div class="pipeline-col-body" style="transition:background .15s">${phDeals.map(d=>`
         <div class="deal-card" draggable="${window.innerWidth > 768 ? 'true' : 'false'}"
-          ondragstart="${window.innerWidth > 768 ? `dragDeal(event,'${d.id}')` : ''}"
+          ondragstart="${window.innerWidth > 768 ? `dragDeal(event,'${escJs(d.id)}')` : ''}"
           ondragend="document.querySelectorAll('.pipeline-col-body').forEach(c=>c.style.background='')"
           style="cursor:grab">
-          <div class="deal-ribbon deal-ribbon-${(d.status||'aktiv').toLowerCase().replace(/\s+/g,'-')}">${d.status||'Aktiv'}</div>
+          <div class="deal-ribbon deal-ribbon-${esc((d.status||'aktiv').toLowerCase().replace(/\s+/g,'-'))}">${esc(d.status||'Aktiv')}</div>
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:4px">
-            <button onclick="moveDeal('${d.id}',-1)" ${phases.indexOf(ph)===0?'style="visibility:hidden"':''} 
+            <button onclick="moveDeal('${escJs(d.id)}',-1)" ${phases.indexOf(ph)===0?'style="visibility:hidden"':''} 
               style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;width:24px;height:24px;flex-shrink:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text3);transition:var(--transition);padding:0"
               onmouseover="this.style.background='var(--bg4)';this.style.color='var(--accent2)'"
               onmouseout="this.style.background='var(--bg3)';this.style.color='var(--text3)'">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
             <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0">
-              <input type="checkbox" class="row-checkbox bulk-check-deals" data-id="${d.id}" onchange="updateBulk('deals')" style="flex-shrink:0">
-              <div class="deal-card-name" onclick="openDealDetail('${d.id}','pipeline')" style="cursor:pointer;font-size:12px;font-weight:600;flex:1;min-width:0;color:var(--accent2)">${d.beschreibung||d.kunde||"–"}</div>
+              <input type="checkbox" class="row-checkbox bulk-check-deals" data-id="${esc(d.id)}" onchange="updateBulk('deals')" style="flex-shrink:0">
+              <div class="deal-card-name" onclick="openDealDetail('${escJs(d.id)}','pipeline')" style="cursor:pointer;font-size:12px;font-weight:600;flex:1;min-width:0;color:var(--accent2)">${esc(d.beschreibung||d.kunde||"–")}</div>
             </div>
-            <button onclick="moveDeal('${d.id}',1)" ${phases.indexOf(ph)===phases.length-1?'style="visibility:hidden"':''}
+            <button onclick="moveDeal('${escJs(d.id)}',1)" ${phases.indexOf(ph)===phases.length-1?'style="visibility:hidden"':''}
               style="background:var(--bg3);border:1px solid var(--border);border-radius:6px;width:24px;height:24px;flex-shrink:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text3);transition:var(--transition);padding:0"
               onmouseover="this.style.background='var(--bg4)';this.style.color='var(--accent2)'"
               onmouseout="this.style.background='var(--bg3)';this.style.color='var(--text3)'">
@@ -5888,16 +5911,16 @@ function renderPipelineBoard(rows) {
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px;margin-top:6px">
             <div>
               <div style="display:flex;align-items:center;gap:6px">
-                <span style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-weight:600;color:var(--text);font-size:12px">${(d.wert||0).toLocaleString("de-DE")}€</span>
-                <span style="color:var(--text3);font-size:11px">· ${d.wahrscheinlichkeit||0}%</span>
+                <span style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-weight:600;color:var(--text);font-size:12px">${esc((d.wert||0).toLocaleString("de-DE"))}€</span>
+                <span style="color:var(--text3);font-size:11px">· ${esc(d.wahrscheinlichkeit||0)}%</span>
               </div>
-              <div class="deal-card-company" onclick="goToKontakt('${d.kunde}')" style="cursor:pointer;margin-top:3px">${d.kunde}</div>
+              <div class="deal-card-company" onclick="goToKontakt('${escJs(d.kunde)}')" style="cursor:pointer;margin-top:3px">${esc(d.kunde)}</div>
             </div>
-            ${d.abschluss_datum?`<div style="font-size:10px;color:var(--text3);font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0;flex-shrink:0;padding-top:2px">${fmtDate(d.abschluss_datum)}</div>`:""}
+            ${d.abschluss_datum?`<div style="font-size:10px;color:var(--text3);font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0;flex-shrink:0;padding-top:2px">${esc(fmtDate(d.abschluss_datum))}</div>`:""}
           </div>
           <div style="margin-top:8px">
             <div style="height:3px;background:var(--border);border-radius:2px;overflow:hidden">
-              <div style="height:100%;width:${d.wahrscheinlichkeit||0}%;background:${(d.wahrscheinlichkeit||0)>=75?"var(--green)":(d.wahrscheinlichkeit||0)>=40?"var(--orange)":"var(--red)"};border-radius:2px"></div>
+              <div style="height:100%;width:${esc(d.wahrscheinlichkeit||0)}%;background:${(d.wahrscheinlichkeit||0)>=75?"var(--green)":(d.wahrscheinlichkeit||0)>=40?"var(--orange)":"var(--red)"};border-radius:2px"></div>
             </div>
           </div>
         </div>`).join("")}
@@ -5936,14 +5959,14 @@ function filterDealKunde(val) {
     // Show all contacts when empty
     const all = kontakteData.slice(0, 10);
     dd.innerHTML = all.map(k => `
-      <div data-name="${k.unternehmen.replace(/"/g,'&quot;')}" data-id="${k.id}" onclick="selectDealKunde(this.dataset.name,this.dataset.id)"
+      <div data-name="${esc(k.unternehmen)}" data-id="${esc(k.id)}" onclick="selectDealKunde(this.dataset.name,this.dataset.id)"
         style="padding:10px 14px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px"
         onmouseover="this.style.background='var(--bg3)'"
         onmouseout="this.style.background=''"
       >
         <div>
-          <div style="font-weight:600">${k.unternehmen}</div>
-          <div style="font-size:11px;color:var(--text3)">${k.status} · ${k.ort||"–"}</div>
+          <div style="font-weight:600">${esc(k.unternehmen)}</div>
+          <div style="font-size:11px;color:var(--text3)">${esc(k.status)} · ${esc(k.ort||"–")}</div>
         </div>
       </div>`).join("");
     dd.style.display = all.length ? "block" : "none";
@@ -5953,40 +5976,40 @@ function filterDealKunde(val) {
 
   if(matches.length > 0) {
     dd.innerHTML = matches.map(k => `
-      <div data-name="${k.unternehmen.replace(/"/g,'&quot;')}" data-id="${k.id}" onclick="selectDealKunde(this.dataset.name,this.dataset.id)"
+      <div data-name="${esc(k.unternehmen)}" data-id="${esc(k.id)}" onclick="selectDealKunde(this.dataset.name,this.dataset.id)"
         style="padding:10px 14px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px"
         onmouseover="this.style.background='var(--bg3)'"
         onmouseout="this.style.background=''"
       >
         <div>
-          <div style="font-weight:600">${k.unternehmen}</div>
-          <div style="font-size:11px;color:var(--text3)">${k.status} · ${k.ort||"–"}</div>
+          <div style="font-weight:600">${esc(k.unternehmen)}</div>
+          <div style="font-size:11px;color:var(--text3)">${esc(k.status)} · ${esc(k.ort||"–")}</div>
         </div>
       </div>`).join("");
 
     // Add "Neu anlegen" option if typed something not matching exactly
     const exactMatch = kontakteData.some(k => k.unternehmen.toLowerCase() === v);
     if(val && !exactMatch) {
-      dd.innerHTML += `<div onclick="selectDealKunde('${val}','new')"
+      dd.innerHTML += `<div onclick="selectDealKunde('${escJs(val)}','new')"
         style="padding:10px 14px;cursor:pointer;font-size:13px;color:var(--orange);display:flex;align-items:center;gap:8px;border-top:1px solid var(--border)"
         onmouseover="this.style.background='var(--bg3)'"
         onmouseout="this.style.background=''"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        "${val}" neu anlegen
+        "${esc(val)}" neu anlegen
       </div>`;
     }
     dd.style.display = "block";
     // Show hint if new kunde
     hint.style.display = (!exactMatch && val) ? "block" : "none";
   } else if(val) {
-    dd.innerHTML = `<div onclick="selectDealKunde('${val}','new')"
+    dd.innerHTML = `<div onclick="selectDealKunde('${escJs(val)}','new')"
       style="padding:10px 14px;cursor:pointer;font-size:13px;color:var(--orange);display:flex;align-items:center;gap:8px"
       onmouseover="this.style.background='var(--bg3)'"
       onmouseout="this.style.background=''"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      "${val}" neu anlegen
+      "${esc(val)}" neu anlegen
     </div>`;
     dd.style.display = "block";
     hint.style.display = "block";
@@ -6133,19 +6156,19 @@ async function renderAktivitaeten(f) {
       <th></th>
       </tr></thead>
     <tbody>${rows.map(a=>`<tr>
-      <td><input type="checkbox" class="row-checkbox bulk-check-aktivitaeten" data-id="${a.id}" onchange="updateBulk('aktivitaeten')"></td>
-      <td style="font-size:11px;color:var(--accent2);cursor:pointer;font-weight:600" onclick="openAktivitaetDetail('${a.id}','aktivitaeten')">${a.nr||"–"}</td>
-      <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${fmtDate(a.datum)}</td>
-      <td style="max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${a.kunde}"><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${a.kunde}')">${a.kunde}</strong></td>
-      <td style="font-size:12px;color:var(--text2)">${(()=>{const k=a.kontakt_id?(kontakteData||[]).find(k=>k.id===a.kontakt_id):(kontakteData||[]).find(k=>k.unternehmen===a.kunde);return k?((k.vorname||'')+(k.nachname?' '+k.nachname:'')).trim()||'–':'–';})()}</td>
-      <td style="color:var(--text2)">${a.typ}</td>
-      <td><span style="background:${pBg[a.prioritaet]||"var(--bg3)"};color:${pC[a.prioritaet]||"var(--text3)"};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${a.prioritaet}</span></td>
-      <td style="color:var(--text2);font-size:12px;max-width:180px">${a.beschreibung||"–"}</td>
-      <td style="font-size:12px;color:var(--text3)">${a.verantwortlich||"–"}</td>
-      <td><span class="badge badge-${(a.status||"").toLowerCase().replace(/\s+/g,"-")}">${a.status}</span></td>
+      <td><input type="checkbox" class="row-checkbox bulk-check-aktivitaeten" data-id="${esc(a.id)}" onchange="updateBulk('aktivitaeten')"></td>
+      <td style="font-size:11px;color:var(--accent2);cursor:pointer;font-weight:600" onclick="openAktivitaetDetail('${escJs(a.id)}','aktivitaeten')">${esc(a.nr||"–")}</td>
+      <td style="font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:12px;color:var(--text3)">${esc(fmtDate(a.datum))}</td>
+      <td style="max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(a.kunde)}"><strong style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${escJs(a.kunde)}')">${esc(a.kunde)}</strong></td>
+      <td style="font-size:12px;color:var(--text2)">${esc((()=>{const k=a.kontakt_id?(kontakteData||[]).find(k=>k.id===a.kontakt_id):(kontakteData||[]).find(k=>k.unternehmen===a.kunde);return k?((k.vorname||'')+(k.nachname?' '+k.nachname:'')).trim()||'–':'–';})())}</td>
+      <td style="color:var(--text2)">${esc(a.typ)}</td>
+      <td><span style="background:${pBg[a.prioritaet]||"var(--bg3)"};color:${pC[a.prioritaet]||"var(--text3)"};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:600">${esc(a.prioritaet)}</span></td>
+      <td style="color:var(--text2);font-size:12px;max-width:180px">${esc(a.beschreibung||"–")}</td>
+      <td style="font-size:12px;color:var(--text3)">${esc(a.verantwortlich||"–")}</td>
+      <td><span class="badge badge-${esc((a.status||"").toLowerCase().replace(/\s+/g,"-"))}">${esc(a.status)}</span></td>
       <td style="white-space:nowrap">
-        <button onclick="editAktivitaet('${a.id}')" style="background:none;border:none;cursor:pointer;color:var(--text3);padding:4px;border-radius:4px" title="Bearbeiten" onmouseover="this.style.color='var(--accent2)'" onmouseout="this.style.color='var(--text3)'"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-        ${a.verantwortlich ? `<button onclick="sendReminderForAktivitaet('${a.id}')" style="background:none;border:none;cursor:pointer;color:var(--text3);padding:4px;border-radius:4px" title="Erinnerung senden" onmouseover="this.style.color='var(--orange)'" onmouseout="this.style.color='var(--text3)'"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,12 2,6"/></svg></button>` : ""}
+        <button onclick="editAktivitaet('${escJs(a.id)}')" style="background:none;border:none;cursor:pointer;color:var(--text3);padding:4px;border-radius:4px" title="Bearbeiten" onmouseover="this.style.color='var(--accent2)'" onmouseout="this.style.color='var(--text3)'"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
+        ${a.verantwortlich ? `<button onclick="sendReminderForAktivitaet('${escJs(a.id)}')" style="background:none;border:none;cursor:pointer;color:var(--text3);padding:4px;border-radius:4px" title="Erinnerung senden" onmouseover="this.style.color='var(--orange)'" onmouseout="this.style.color='var(--text3)'"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,12 2,6"/></svg></button>` : ""}
       </td>
     </tr>`).join("")}
     </tbody></table>`;
@@ -6237,6 +6260,13 @@ function getEmailSignature() {
   return window._emailSignature || "";
 }
 
+// Kopfzeilen für die Edge Function send-email: mit Sitzung angemeldet, sonst (Demo) wie bisher
+async function sendEmailHeaders() {
+  const h = { "Content-Type": "application/json" };
+  try { const tok = (await sb.auth.getSession()).data.session?.access_token; if(tok) { h.Authorization = "Bearer " + tok; h.apikey = sb.supabaseKey; } } catch(e) {}
+  return h;
+}
+
 // E-Mail init after DOM ready
 window.addEventListener("load", () => {});
 
@@ -6261,14 +6291,14 @@ async function sendAktivitaetNotification(type, verantw, kunde, aktivitaet, datu
     const _cfg = getEmailConfig();
     const res = await fetch("https://ftkriccztlcwccgetdqt.supabase.co/functions/v1/send-email", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await sendEmailHeaders(),
       body: JSON.stringify({
         to: email,
         from: _cfg.from || "info@paironloop.com",
         fromName: _cfg.fromName || "PairOnLoop",
         replyTo: _cfg.from || "info@paironloop.com",
         subject,
-        html: message.replace(/\n/g, "<br>") + getEmailSignature(),
+        html: esc(message).replace(/\n/g, "<br>") + getEmailSignature(),
       })
     });
     const result = await res.json();
@@ -6333,8 +6363,8 @@ document.body.appendChild(_tt);
 
 function showKpiTooltip(e, title, items) {
   // items: [{label, value}]
-  _tt.innerHTML = `<div class="kpi-tooltip-title">${title}</div>` +
-    items.map(i => `<div class="kpi-tooltip-item"><span>${i.label}</span><span>${i.value||''}</span></div>`).join('');
+  _tt.innerHTML = `<div class="kpi-tooltip-title">${esc(title)}</div>` +
+    items.map(i => `<div class="kpi-tooltip-item"><span>${esc(i.label)}</span><span>${esc(i.value||'')}</span></div>`).join('');
   _tt.classList.add('visible');
   positionTooltip(e);
 }
@@ -6610,7 +6640,7 @@ async function renderKontaktDetail(id) {
   const aktivs  = aRes.data || [];
   const deals   = dRes.data || [];
 
-  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${label}</span>`;
+  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${esc(label)}</span>`;
   const statusColor = {Lead:"var(--blue)",Aktiv:"var(--green)",Abgeschlossen:"var(--text3)",Inaktiv:"var(--red)"};
 
   document.getElementById("detail-content").innerHTML = `
@@ -6618,20 +6648,20 @@ async function renderKontaktDetail(id) {
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:20px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:12px">Stammdaten</div>
       ${[
-        ["Nr", k.nr||"–"], ["Status", badge(k.status||"–", statusColor[k.status]||"var(--text3)")],
-        ["Vorname", k.vorname||"–"], ["Nachname", k.nachname||"–"],
-        ["E-Mail", k.email ? `<a href="mailto:${k.email}" style="color:var(--accent2)">${k.email}</a>` : "–"],
-        ["Telefon", k.telefon||"–"], ["Website", k.homepage ? `<a href="${k.homepage}" target="_blank" style="color:var(--accent2)">${k.homepage}</a>` : "–"],
-        ["Stadt", k.ort||"–"], ["Land", k.land||"–"],
-        ["Branche", k.branche||"–"], ["Kanal", k.kanal||"–"],
-        ["Key Account", k.key_account||"–"],
-        ["Sprache", k.sprache||"–"], ["Geschlecht", k.geschlecht === "m" ? "Männlich" : k.geschlecht === "f" ? "Weiblich" : "–"],
-        ["Newsletter", k.newsletter||"–"], ["Letzter Kontakt", fmtDate(k.letzter_kontakt)]
+        ["Nr", esc(k.nr||"–")], ["Status", badge(k.status||"–", statusColor[k.status]||"var(--text3)")],
+        ["Vorname", esc(k.vorname||"–")], ["Nachname", esc(k.nachname||"–")],
+        ["E-Mail", k.email ? `<a href="mailto:${esc(k.email)}" style="color:var(--accent2)">${esc(k.email)}</a>` : "–"],
+        ["Telefon", esc(k.telefon||"–")], ["Website", k.homepage ? `<a href="${escUrl(k.homepage)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent2)">${esc(k.homepage)}</a>` : "–"],
+        ["Stadt", esc(k.ort||"–")], ["Land", esc(k.land||"–")],
+        ["Branche", esc(k.branche||"–")], ["Kanal", esc(k.kanal||"–")],
+        ["Key Account", esc(k.key_account||"–")],
+        ["Sprache", esc(k.sprache||"–")], ["Geschlecht", k.geschlecht === "m" ? "Männlich" : k.geschlecht === "f" ? "Weiblich" : "–"],
+        ["Newsletter", esc(k.newsletter||"–")], ["Letzter Kontakt", esc(fmtDate(k.letzter_kontakt))]
       ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div>
-      ${k.individueller_satz ? `<div style="background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--radius);padding:16px;margin-bottom:16px;font-size:13px;color:var(--text2)"><div style="font-size:11px;font-weight:700;color:var(--accent2);margin-bottom:6px">INDIVIDUELLER SATZ</div>${k.individueller_satz}</div>` : ""}
-      ${k.kommentar ? `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:16px;font-size:13px;color:var(--text2)"><div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px">KOMMENTAR</div>${k.kommentar}</div>` : ""}
+      ${k.individueller_satz ? `<div style="background:var(--accent-soft);border:1px solid var(--accent);border-radius:var(--radius);padding:16px;margin-bottom:16px;font-size:13px;color:var(--text2)"><div style="font-size:11px;font-weight:700;color:var(--accent2);margin-bottom:6px">INDIVIDUELLER SATZ</div>${esc(k.individueller_satz)}</div>` : ""}
+      ${k.kommentar ? `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:16px;font-size:13px;color:var(--text2)"><div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:6px">KOMMENTAR</div>${esc(k.kommentar)}</div>` : ""}
     </div>
   </div>
 
@@ -6640,14 +6670,14 @@ async function renderKontaktDetail(id) {
     <div style="font-size:13px;font-weight:700;color:var(--text1);margin-bottom:8px">Customer Journey (${journey.length})</div>
     ${journey.length ? journey.map(j => `
       <div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;align-items:center">
-        <div style="display:flex;gap:10px;flex:1;cursor:pointer" onclick="openJourneyDetail('${j.id}','kontakt-detail')">
-          <span style="color:var(--accent2);font-weight:600;min-width:45px;flex-shrink:0">${j.nr||"–"}</span>
-          <span style="color:var(--text3);min-width:75px;flex-shrink:0">${fmtDate(j.datum)}</span>
+        <div style="display:flex;gap:10px;flex:1;cursor:pointer" onclick="openJourneyDetail('${escJs(j.id)}','kontakt-detail')">
+          <span style="color:var(--accent2);font-weight:600;min-width:45px;flex-shrink:0">${esc(j.nr||"–")}</span>
+          <span style="color:var(--text3);min-width:75px;flex-shrink:0">${esc(fmtDate(j.datum))}</span>
           <span style="min-width:90px;flex-shrink:0">${badge(j.phase||"–","var(--accent2)")}</span>
-          <span style="flex:1;color:var(--text2)">${j.touchpoint||"–"}</span>
-          <span style="font-weight:600;min-width:35px;text-align:right">${j.score||0}/10</span>
+          <span style="flex:1;color:var(--text2)">${esc(j.touchpoint||"–")}</span>
+          <span style="font-weight:600;min-width:35px;text-align:right">${esc(j.score||0)}/10</span>
         </div>
-        <button onclick="deleteRelated('journey','${j.id}','${id}')" style="background:none;border:none;cursor:pointer;color:var(--red);font-size:15px;padding:0 2px;flex-shrink:0" title="Löschen">🗑</button>
+        <button onclick="deleteRelated('journey','${escJs(j.id)}','${escJs(id)}')" style="background:none;border:none;cursor:pointer;color:var(--red);font-size:15px;padding:0 2px;flex-shrink:0" title="Löschen">🗑</button>
       </div>`).join("") : `<div style="font-size:12px;color:var(--text3)">Noch keine Touchpoints</div>`}
   </div>
 
@@ -6657,28 +6687,28 @@ async function renderKontaktDetail(id) {
       <div style="font-size:13px;font-weight:700;color:var(--text1);margin-bottom:8px">Aktivitäten (${aktivs.length})</div>
       ${aktivs.length ? aktivs.map(a => `
         <div style="padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;gap:8px">
-          <div style="flex:1;cursor:pointer" onclick="openAktivitaetDetail('${a.id}','kontakt-detail')">
+          <div style="flex:1;cursor:pointer" onclick="openAktivitaetDetail('${escJs(a.id)}','kontakt-detail')">
             <div style="display:flex;justify-content:space-between">
-              <span style="font-weight:600;color:var(--accent2)">${a.nr||""} ${a.typ||"–"}</span>
-              <span style="color:var(--text3)">${fmtDate(a.datum)}</span>
+              <span style="font-weight:600;color:var(--accent2)">${esc(a.nr||"")} ${esc(a.typ||"–")}</span>
+              <span style="color:var(--text3)">${esc(fmtDate(a.datum))}</span>
             </div>
-            <div style="color:var(--text3);margin-top:1px">${a.status||""} · ${a.prioritaet||""}</div>
+            <div style="color:var(--text3);margin-top:1px">${esc(a.status||"")} · ${esc(a.prioritaet||"")}</div>
           </div>
-          <button onclick="deleteRelated('aktivitaeten','${a.id}','${id}')" style="background:none;border:none;cursor:pointer;color:var(--red);font-size:15px;padding:0 2px;flex-shrink:0" title="Löschen">🗑</button>
+          <button onclick="deleteRelated('aktivitaeten','${escJs(a.id)}','${escJs(id)}')" style="background:none;border:none;cursor:pointer;color:var(--red);font-size:15px;padding:0 2px;flex-shrink:0" title="Löschen">🗑</button>
         </div>`).join("") : `<div style="font-size:12px;color:var(--text3)">Keine Aktivitäten</div>`}
     </div>
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:13px;font-weight:700;color:var(--text1);margin-bottom:8px">Deals (${deals.length})</div>
       ${deals.length ? deals.map(d => `
         <div style="padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;display:flex;align-items:center;gap:8px">
-          <div style="flex:1;cursor:pointer" onclick="openDealDetail('${d.id}','kontakt-detail')">
+          <div style="flex:1;cursor:pointer" onclick="openDealDetail('${escJs(d.id)}','kontakt-detail')">
             <div style="display:flex;justify-content:space-between">
-              <span style="font-weight:600;color:var(--accent2)">${d.phase||"–"}</span>
-              <span style="font-weight:700;color:var(--green)">${d.wert ? d.wert.toLocaleString("de-DE")+"€" : "–"}</span>
+              <span style="font-weight:600;color:var(--accent2)">${esc(d.phase||"–")}</span>
+              <span style="font-weight:700;color:var(--green)">${esc(d.wert ? d.wert.toLocaleString("de-DE")+"€" : "–")}</span>
             </div>
-            <div style="color:var(--text3);margin-top:1px">${d.status||""}</div>
+            <div style="color:var(--text3);margin-top:1px">${esc(d.status||"")}</div>
           </div>
-          <button onclick="deleteRelated('deals','${d.id}','${id}')" style="background:none;border:none;cursor:pointer;color:var(--red);font-size:15px;padding:0 2px;flex-shrink:0" title="Löschen">🗑</button>
+          <button onclick="deleteRelated('deals','${escJs(d.id)}','${escJs(id)}')" style="background:none;border:none;cursor:pointer;color:var(--red);font-size:15px;padding:0 2px;flex-shrink:0" title="Löschen">🗑</button>
         </div>`).join("") : `<div style="font-size:12px;color:var(--text3)">Keine Deals</div>`}
     </div>
   </div>`;
@@ -6711,30 +6741,30 @@ async function renderJourneyDetail(id) {
   if(!j) return;
   document.getElementById("jdetail-name").textContent = j.touchpoint || "Touchpoint";
   const k = kontakteData.find(c => c.unternehmen === j.kunde);
-  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${label}</span>`;
+  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${esc(label)}</span>`;
 
   document.getElementById("jdetail-content").innerHTML = `
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Touchpoint Details</div>
       ${[
-        ["Nr", j.nr||"–"],
-        ["Datum", fmtDate(j.datum)],
+        ["Nr", esc(j.nr||"–")],
+        ["Datum", esc(fmtDate(j.datum))],
         ["Phase", badge(j.phase||"–","var(--accent2)")],
-        ["Touchpoint", j.touchpoint||"–"],
-        ["Kanal", j.kanal||"–"],
-        ["Aktivität", j.aktivitaet||"–"],
-        ["Reaktion", j.reaktion||"–"],
-        ["Score", (j.score||0)+"/10"],
+        ["Touchpoint", esc(j.touchpoint||"–")],
+        ["Kanal", esc(j.kanal||"–")],
+        ["Aktivität", esc(j.aktivitaet||"–")],
+        ["Reaktion", esc(j.reaktion||"–")],
+        ["Score", esc((j.score||0)+"/10")],
       ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Verknüpfter Kontakt</div>
       ${k ? `
         <div style="display:flex;flex-direction:column;gap:6px">
-          <div style="font-weight:600;font-size:14px;cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${k.id}','journey-detail')">${k.unternehmen}</div>
-          <div style="font-size:12px;color:var(--text3)">${k.vorname||""} ${k.nachname||""}</div>
-          <div style="font-size:12px;color:var(--text3)">${k.email||""}</div>
+          <div style="font-weight:600;font-size:14px;cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${escJs(k.id)}','journey-detail')">${esc(k.unternehmen)}</div>
+          <div style="font-size:12px;color:var(--text3)">${esc(k.vorname||"")} ${esc(k.nachname||"")}</div>
+          <div style="font-size:12px;color:var(--text3)">${esc(k.email||"")}</div>
           <div style="font-size:12px">${badge(k.status||"–","var(--blue)")}</div>
         </div>` : `<div style="font-size:12px;color:var(--text3)">Kein Kontakt verknüpft</div>`}
     </div>
@@ -6760,7 +6790,7 @@ async function renderAktivitaetDetail(id) {
   if(!a) return;
   document.getElementById("adetail-name").textContent = a.typ || "Aktivität";
   const k = kontakteData.find(c => c.unternehmen === a.kunde);
-  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${label}</span>`;
+  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${esc(label)}</span>`;
   const statusColor = {Offen:"var(--orange)",Erledigt:"var(--green)",Abgesagt:"var(--red)"};
 
   document.getElementById("adetail-content").innerHTML = `
@@ -6768,22 +6798,22 @@ async function renderAktivitaetDetail(id) {
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Aktivität Details</div>
       ${[
-        ["Nr", a.nr||"–"],
-        ["Typ", a.typ||"–"],
+        ["Nr", esc(a.nr||"–")],
+        ["Typ", esc(a.typ||"–")],
         ["Status", badge(a.status||"–", statusColor[a.status]||"var(--text3)")],
-        ["Fällig am", fmtDate(a.datum)],
-        ["Priorität", a.prioritaet||"–"],
-        ["Verantwortlich", a.verantwortlich||"–"],
-        ["Beschreibung", a.beschreibung||"–"],
+        ["Fällig am", esc(fmtDate(a.datum))],
+        ["Priorität", esc(a.prioritaet||"–")],
+        ["Verantwortlich", esc(a.verantwortlich||"–")],
+        ["Beschreibung", esc(a.beschreibung||"–")],
       ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Verknüpfter Kontakt</div>
       ${k ? `
         <div style="display:flex;flex-direction:column;gap:6px">
-          <div style="font-weight:600;font-size:14px;cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${k.id}','aktivitaet-detail')">${k.unternehmen}</div>
-          <div style="font-size:12px;color:var(--text3)">${k.vorname||""} ${k.nachname||""}</div>
-          <div style="font-size:12px;color:var(--text3)">${k.email||""}</div>
+          <div style="font-weight:600;font-size:14px;cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${escJs(k.id)}','aktivitaet-detail')">${esc(k.unternehmen)}</div>
+          <div style="font-size:12px;color:var(--text3)">${esc(k.vorname||"")} ${esc(k.nachname||"")}</div>
+          <div style="font-size:12px;color:var(--text3)">${esc(k.email||"")}</div>
           <div style="font-size:12px">${badge(k.status||"–","var(--blue)")}</div>
         </div>` : `<div style="font-size:12px;color:var(--text3)">Kein Kontakt verknüpft</div>`}
     </div>
@@ -6809,7 +6839,7 @@ async function renderDealDetail(id) {
   if(!d) return;
   document.getElementById("ddetail-name").textContent = d.kunde || "Deal";
   const k = kontakteData.find(c => c.unternehmen === d.kunde);
-  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${label}</span>`;
+  const badge = (label, color) => `<span style="display:inline-block;background:${color}22;color:${color};font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px">${esc(label)}</span>`;
 
   // Fetch related journey + aktivitaeten
   const [jRes, aRes] = await Promise.all([
@@ -6824,23 +6854,23 @@ async function renderDealDetail(id) {
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Deal Details</div>
       ${[
-        ["Nr", d.nr||"–"],
-        ["Kunde", `<span style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${d.kunde}')">${d.kunde}</span>`],
+        ["Nr", esc(d.nr||"–")],
+        ["Kunde", `<span style="cursor:pointer;color:var(--accent2)" onclick="goToKontakt('${escJs(d.kunde)}')">${esc(d.kunde)}</span>`],
         ["Phase", badge(d.phase||"–","var(--accent2)")],
         ["Status", badge(d.status||"–","var(--blue)")],
-        ["Wert", d.wert ? d.wert.toLocaleString("de-DE")+"€" : "–"],
-        ["Wahrscheinlichkeit", d.wahrscheinlichkeit ? d.wahrscheinlichkeit+"%" : "–"],
-        ["Datum", fmtDate(d.datum)],
-        ["Beschreibung", d.beschreibung||"–"],
+        ["Wert", esc(d.wert ? d.wert.toLocaleString("de-DE")+"€" : "–")],
+        ["Wahrscheinlichkeit", esc(d.wahrscheinlichkeit ? d.wahrscheinlichkeit+"%" : "–")],
+        ["Datum", esc(fmtDate(d.datum))],
+        ["Beschreibung", esc(d.beschreibung||"–")],
       ].map(([l,v]) => `<div class="detail-row"><span class="detail-label">${l}</span><span class="detail-value">${v}</span></div>`).join("")}
     </div>
     <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
       <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Verknüpfter Kontakt</div>
       ${k ? `
         <div style="display:flex;flex-direction:column;gap:6px">
-          <div style="font-weight:600;font-size:14px;cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${k.id}','deal-detail')">${k.unternehmen}</div>
-          <div style="font-size:12px;color:var(--text3)">${k.vorname||""} ${k.nachname||""}</div>
-          <div style="font-size:12px;color:var(--text3)">${k.email||""}</div>
+          <div style="font-weight:600;font-size:14px;cursor:pointer;color:var(--accent2)" onclick="openKontaktDetail('${escJs(k.id)}','deal-detail')">${esc(k.unternehmen)}</div>
+          <div style="font-size:12px;color:var(--text3)">${esc(k.vorname||"")} ${esc(k.nachname||"")}</div>
+          <div style="font-size:12px;color:var(--text3)">${esc(k.email||"")}</div>
           <div style="font-size:12px">${badge(k.status||"–","var(--blue)")}</div>
         </div>` : `<div style="font-size:12px;color:var(--text3)">Kein Kontakt verknüpft</div>`}
     </div>
@@ -6848,20 +6878,20 @@ async function renderDealDetail(id) {
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:14px">
     <div style="font-size:13px;font-weight:700;color:var(--text1);margin-bottom:8px">Customer Journey (${journey.length})</div>
     ${journey.length ? journey.map(j => `
-      <div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;cursor:pointer" onclick="openJourneyDetail('${j.id}','deal-detail')">
-        <span style="color:var(--text3);min-width:75px;flex-shrink:0">${fmtDate(j.datum)}</span>
+      <div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;cursor:pointer" onclick="openJourneyDetail('${escJs(j.id)}','deal-detail')">
+        <span style="color:var(--text3);min-width:75px;flex-shrink:0">${esc(fmtDate(j.datum))}</span>
         <span style="min-width:90px;flex-shrink:0">${badge(j.phase||"–","var(--accent2)")}</span>
-        <span style="flex:1;color:var(--text2)">${j.touchpoint||"–"}</span>
-        <span style="font-weight:600">${j.score||0}/10</span>
+        <span style="flex:1;color:var(--text2)">${esc(j.touchpoint||"–")}</span>
+        <span style="font-weight:600">${esc(j.score||0)}/10</span>
       </div>`).join("") : `<div style="font-size:12px;color:var(--text3)">Keine Touchpoints</div>`}
   </div>
   <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:14px">
     <div style="font-size:13px;font-weight:700;color:var(--text1);margin-bottom:8px">Aktivitäten (${aktivs.length})</div>
     ${aktivs.length ? aktivs.map(a => `
-      <div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;cursor:pointer" onclick="openAktivitaetDetail('${a.id}','deal-detail')">
-        <span style="color:var(--text3);min-width:75px;flex-shrink:0">${fmtDate(a.datum)}</span>
-        <span style="flex:1;font-weight:600">${a.typ||"–"}</span>
-        <span style="color:var(--text3)">${a.status||""}</span>
+      <div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;cursor:pointer" onclick="openAktivitaetDetail('${escJs(a.id)}','deal-detail')">
+        <span style="color:var(--text3);min-width:75px;flex-shrink:0">${esc(fmtDate(a.datum))}</span>
+        <span style="flex:1;font-weight:600">${esc(a.typ||"–")}</span>
+        <span style="color:var(--text3)">${esc(a.status||"")}</span>
       </div>`).join("") : `<div style="font-size:12px;color:var(--text3)">Keine Aktivitäten</div>`}
   </div>`;
 }
@@ -7117,9 +7147,9 @@ async function checkNotifications() {
       return `<div class="notif-item">
         <div class="notif-dot" style="background:${dotC}"></div>
         <span style="background:${isOver?"rgba(240,110,110,.1)":"rgba(240,168,110,.1)"};color:${dotC};padding:2px 8px;border-radius:12px;font-size:10px;font-weight:700">${label}</span>
-        <strong style="font-size:13px">${a.kunde}</strong>
-        <span style="color:var(--text3)">${a.typ}</span>
-        <span style="margin-left:auto;font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:11px;color:var(--text3)">${fmtDate(a.datum)}</span>
+        <strong style="font-size:13px">${esc(a.kunde)}</strong>
+        <span style="color:var(--text3)">${esc(a.typ)}</span>
+        <span style="margin-left:auto;font-family:'DM Sans',sans-serif;font-feature-settings:'zero' 0,'tnum' 1;font-size:11px;color:var(--text3)">${esc(fmtDate(a.datum))}</span>
       </div>`;
     }).join("");
   }
@@ -7606,19 +7636,19 @@ function filterAktivKunde(val, prefix) {
   const exactMatch = kontakteData.some(k=>k.unternehmen.toLowerCase()===v);
 
   dd.innerHTML = matches.map(k=>`
-    <div data-name="${k.unternehmen.replace(/"/g,'&quot;')}" data-prefix="${prefix}" onclick="selectAktivKunde(this.dataset.name,this.dataset.prefix)"
+    <div data-name="${esc(k.unternehmen)}" data-prefix="${prefix}" onclick="selectAktivKunde(this.dataset.name,this.dataset.prefix)"
       style="padding:9px 14px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--border)"
       onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''">
-      <div style="font-weight:600">${k.unternehmen}</div>
-      <div style="font-size:11px;color:var(--text3)">${k.status} · ${k.ort||"–"}</div>
+      <div style="font-weight:600">${esc(k.unternehmen)}</div>
+      <div style="font-size:11px;color:var(--text3)">${esc(k.status)} · ${esc(k.ort||"–")}</div>
     </div>`).join("");
 
   if(val && !exactMatch) {
-    dd.innerHTML += `<div data-name="${val.replace(/"/g,'&quot;')}" data-prefix="${prefix}" onclick="selectAktivKunde(this.dataset.name,this.dataset.prefix,true)"
+    dd.innerHTML += `<div data-name="${esc(val)}" data-prefix="${prefix}" onclick="selectAktivKunde(this.dataset.name,this.dataset.prefix,true)"
       style="padding:9px 14px;cursor:pointer;font-size:13px;color:var(--orange);display:flex;align-items:center;gap:8px;border-top:1px solid var(--border)"
       onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      "${val}" neu anlegen
+      "${esc(val)}" neu anlegen
     </div>`;
   }
 
@@ -7891,15 +7921,15 @@ function filterJourneyKunde(val) {
       style="padding:9px 14px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--border)"
       onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''"
       onclick="selectJourneyKundeByIdx(this)">
-      <div style="font-weight:600">${(k.unternehmen||'').split('<').join('&lt;')}</div>
-      <div style="font-size:11px;color:var(--text3)">${k.status} · ${k.ort||"–"}</div>
+      <div style="font-weight:600">${esc(k.unternehmen)}</div>
+      <div style="font-size:11px;color:var(--text3)">${esc(k.status)} · ${esc(k.ort||"–")}</div>
     </div>`).join("")
   + (val && !exactMatch ? `<div data-new="1"
       style="padding:9px 14px;cursor:pointer;font-size:13px;color:var(--orange);display:flex;align-items:center;gap:8px;border-top:1px solid var(--border)"
       onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''"
       onclick="selectJourneyKundeByIdx(this)">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      "${(val||'').split('<').join('&lt;')}" neu anlegen</div>` : "");
+      "${esc(val)}" neu anlegen</div>` : "");
   // Store matches for index lookup
   dd._matches = matches; dd._val = val;
   dd.style.display = (matches.length || (val && !exactMatch)) ? "block" : "none";
@@ -8488,7 +8518,7 @@ function updateEmailVorlageSelect() {
   const sel = document.getElementById("email-vorlage-select");
   if (!sel) return;
   sel.innerHTML = `<option value="">— Vorlage wählen —</option>` +
-    emailVorlagen.map(v => `<option value="${v.id}">${v.name}</option>`).join("");
+    emailVorlagen.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
 }
 
 async function sendEmailBulkDirect() {
@@ -8563,7 +8593,7 @@ async function sendEmailBulkDirect() {
       const cfg = getEmailConfig();
       const res = await fetch("https://ftkriccztlcwccgetdqt.supabase.co/functions/v1/send-email", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await sendEmailHeaders(),
         body: JSON.stringify({
           to: k.email,
           from: cfg.from || "info@paironloop.com",
@@ -8648,10 +8678,10 @@ function renderEmailKontakteList(filter = "") {
     const id = k.id || k.nr;
     return `<div style="display:flex;align-items:center;gap:12px;padding:9px 16px;border-bottom:1px solid var(--border)">
       <div style="flex:1;min-width:0">
-        <div style="font-size:13px;font-weight:600;color:var(--text1)">${k.vorname||""} ${k.nachname||""} <span style="font-weight:400;color:var(--text3)">· ${k.unternehmen||"–"}</span></div>
-        <div style="font-size:12px;color:var(--text3)">${k.email||"–"}</div>
+        <div style="font-size:13px;font-weight:600;color:var(--text1)">${esc(k.vorname||"")} ${esc(k.nachname||"")} <span style="font-weight:400;color:var(--text3)">· ${esc(k.unternehmen||"–")}</span></div>
+        <div style="font-size:12px;color:var(--text3)">${esc(k.email||"–")}</div>
       </div>
-      <button onclick="removeEmailEmpfaenger('${id}')" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:18px;line-height:1;padding:0" title="Entfernen">×</button>
+      <button onclick="removeEmailEmpfaenger('${escJs(id)}')" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:18px;line-height:1;padding:0" title="Entfernen">×</button>
     </div>`;
   }).join("");
 }
@@ -8709,7 +8739,7 @@ function populateEmailKontakteDropdown() {
   });
 
   sel.innerHTML = `<option value="">+ Kontakt hinzufügen… (${filtered.length})</option>` +
-    filtered.map(k => `<option value="${k.id||k.nr}">${k.unternehmen||""} – ${k.vorname||""} ${k.nachname||""}</option>`).join("");
+    filtered.map(k => `<option value="${esc(k.id||k.nr)}">${esc(k.unternehmen||"")} – ${esc(k.vorname||"")} ${esc(k.nachname||"")}</option>`).join("");
 }
 
 function filterEmailKontakte() {
@@ -8804,9 +8834,10 @@ function updateEmailVorlagePreview() {
 
   preview.style.display = "block";
   preview.innerHTML = `<div style="font-size:11px;color:var(--text3);margin-bottom:4px;font-weight:600">Betreff</div>
-    <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px">${sub(v.betreff)}</div>
+    <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:10px">${esc(sub(v.betreff))}</div>
     <div style="font-size:11px;color:var(--text3);margin-bottom:4px;font-weight:600">Text</div>
-    <div style="font-size:13px;color:var(--text2);white-space:pre-wrap">${sub(v.text)}</div>`;
+    <div style="font-size:13px;color:var(--text2);white-space:pre-wrap"></div>`;
+  preview.lastElementChild.replaceChildren(saubereHtml(sub(v.text)));
 }
 
 function previewEmailVorlage() {
