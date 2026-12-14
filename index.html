@@ -8577,17 +8577,18 @@ async function sendEmailBulkDirect() {
       .replace(/{{absender_name}}/g, _absName)
       .replace(/{{absender_firma}}/g, _absFirma)
       .replace(/{{unternehmen_url}}/g, _unternehmenUrl);
+    // Werte aus dem Kontaktstamm maskiert einsetzen: Die Vorlage darf HTML enthalten, die Kontaktdaten nicht
     const text = vorlage.text
-      .replace(/{{vorname}}/g, k.vorname||"")
-      .replace(/{{nachname}}/g, k.nachname||"")
-      .replace(/{{unternehmen}}/g, k.unternehmen||"")
-      .replace(/{{anrede}}/g, anrede)
-      .replace(/{{individueller_satz}}/g, k.individueller_satz||"[bitte individuellen Satz eintragen]")
-      .replace(/{{absender_name}}/g, _absName)
-      .replace(/{{absender_firma}}/g, _absFirma)
-      .replace(/{{unternehmen_url}}/g, _unternehmenUrl)
-      .replace(/^Hallo {{vorname}},/m, anrede + ",")
-      .replace(/^Hallo {{vorname}}/m, anrede);
+      .replace(/{{vorname}}/g, ()=>esc(k.vorname))
+      .replace(/{{nachname}}/g, ()=>esc(k.nachname))
+      .replace(/{{unternehmen}}/g, ()=>esc(k.unternehmen))
+      .replace(/{{anrede}}/g, ()=>esc(anrede))
+      .replace(/{{individueller_satz}}/g, ()=>esc(k.individueller_satz||"[bitte individuellen Satz eintragen]"))
+      .replace(/{{absender_name}}/g, ()=>esc(_absName))
+      .replace(/{{absender_firma}}/g, ()=>esc(_absFirma))
+      .replace(/{{unternehmen_url}}/g, ()=>esc(_unternehmenUrl))
+      .replace(/^Hallo {{vorname}},/m, ()=>esc(anrede) + ",")
+      .replace(/^Hallo {{vorname}}/m, ()=>esc(anrede));
 
     try {
       const cfg = getEmailConfig();
